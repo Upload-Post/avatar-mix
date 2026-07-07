@@ -3,7 +3,11 @@
 # Requiere UPLOAD_POST_API_KEY en .env. Consigue tu key en https://app.upload-post.com (Settings → API).
 #
 # Uso:
-#   bash scripts/publish.sh <fichero.mp4> <perfil> <plataformas_csv> "<titulo>" ["descripcion"] ["#hashtags primer comentario"] [media_type]
+#   bash scripts/publish.sh <fichero.mp4> <perfil> <plataformas_csv> "<titulo>" ["descripcion"] ["#hashtags primer comentario"] [media_type] [thumbnail.png]
+#
+# Miniatura de YouTube (SOLO videos normales, no Shorts): 8º argumento, JPG/PNG max 2 MB.
+# Va como campo top-level `thumbnail` del form (docs.upload-post.com/api/upload-video).
+# OJO: el MCP de Upload-Post NO soporta miniatura (schema cerrado) — usar siempre este script.
 #
 # Ejemplos:
 #   # vertical (Reels/Shorts/TikTok/Threads)
@@ -26,15 +30,22 @@ TITLE="${4:?Falta el titulo}"
 DESC="${5:-}"
 FIRST_COMMENT="${6:-}"
 MEDIA_TYPE="${7:-}"          # p.ej. REELS para Instagram en vertical
+THUMB="${8:-}"               # miniatura YouTube (JPG/PNG max 2 MB, no Shorts)
 BASE="${UPLOAD_POST_API_BASE:-https://api.upload-post.com/api}"
 
 [ -f "$FILE" ] || { echo "No existe el fichero: $FILE"; exit 1; }
+if [ -n "$THUMB" ]; then
+  [ -f "$THUMB" ] || { echo "No existe la miniatura: $THUMB"; exit 1; }
+  TSIZE=$(stat -f%z "$THUMB" 2>/dev/null || stat -c%s "$THUMB")
+  [ "$TSIZE" -le 2097152 ] || { echo "Miniatura >2MB ($TSIZE bytes) — YouTube la rechaza"; exit 1; }
+fi
 
 # construir flags -F platform[]=... por cada plataforma
 ARGS=(-F "user=$PROFILE" -F "title=$TITLE" -F "video=@${FILE}" -F "async_upload=true")
 [ -n "$DESC" ] && ARGS+=(-F "description=$DESC")
 [ -n "$FIRST_COMMENT" ] && ARGS+=(-F "first_comment=$FIRST_COMMENT")
 [ -n "$MEDIA_TYPE" ] && ARGS+=(-F "media_type=$MEDIA_TYPE")
+[ -n "$THUMB" ] && ARGS+=(-F "thumbnail=@${THUMB}")
 IFS=',' read -ra PLS <<< "$PLATFORMS"
 for p in "${PLS[@]}"; do ARGS+=(-F "platform[]=$p"); done
 

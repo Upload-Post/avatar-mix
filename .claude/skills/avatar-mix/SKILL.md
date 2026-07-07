@@ -52,6 +52,11 @@ Para cada escena, igual en todos los modos (no se toca el fondo del avatar):
 - `mcp__heygen__create_video_from_avatar` con `avatarId`, `voiceId`, `script` = narration,
   `aspectRatio: "16:9"`, `resolution: "1080p"` (usar `720p` en pruebas), y SIEMPRE
   `engine: {"type": "avatar_v"}` (mejor calidad; ver config). Devuelve `video_id` y `status: waiting`.
+- **SIEMPRE pasar `motionPrompt`** (photo_avatar + Avatar V lo admite; NO usar `expressiveness`, que es
+  solo Avatar IV y lo rechaza con avatar_v). Por defecto usar:
+  `motionPrompt: "Speaks with warm, confident energy; natural hand gestures that emphasize key points; subtle nods and steady eye contact with the camera; gestures a bit more when mentioning numbers, figures or results."`
+  Así el avatar deja de ser una cabeza estática. Se puede afinar por vídeo (más calmado en explicaciones,
+  más enérgico en el hook/CTA). Coste extra: 0 (solo un parámetro).
 - Plan free: cuota mensual de avatar muy limitada (~3 videos) y SIN TTS. Para varias escenas
   hace falta plan **Creator** ($29/mes, 600 creditos). ~20 creditos por video de 1 min.
 - Poll con `mcp__heygen__get_video` (o REST `GET /v1/video_status.get?video_id=...` con
@@ -88,6 +93,24 @@ aparecen disponibles en `compositions/` sin tocar nada. Manual: `python3 scripts
 --hf work/<slug>/hf` (o `--all` para todo el registro; `HF_NO_SYNC=1` lo desactiva). Úsalas vía
 `data-composition-src="compositions/<nombre>.html"`. Ideal para vídeos **code/dev explainer**
 (avatar en `corner` + animación de código de fondo).
+
+**Animaciones al ritmo de la voz (directriz del usuario — validado en mejor-ia-contabilidad):**
+los elementos NO se pintan del tirón con staggers fijos; cada tile/burbuja/fila/sello aparece
+cuando la narración dice exactamente eso. Flujo:
+  1. Por cada escena con gráficos, `mcp__heygen__create_speech` con la MISMA voz+speed+locale del
+     avatar y el texto exacto de `narration` → devuelve `word_timestamps` (start/end por palabra).
+  2. Escalar cada timestamp a la duración real del clip: `t_real = t_tts × (dur_clip / dur_tts)`
+     (el clip de avatar trae lead-in/tail; el escalado lineal es suficiente, ±0.5s es aceptable
+     y mejor que llegue un pelín antes que después).
+  3. Elegir la palabra-gatillo de cada elemento (ej.: tile "conciliar el banco" → palabra
+     "conciliar"; sello "Conciliado" → la palabra final "conciliado"; chip Claude → "Claude";
+     contador de dinero → "el dinero llega"). Poner esos tiempos como offsets absolutos en las
+     animaciones GSAP del index.html (arrays tipo `const T2=[7.0,9.66,...]` por escena, comentando
+     la palabra-gatillo de cada uno).
+  4. Actualizar `sfx_manifest.json` con los MISMOS tiempos (pop al aparecer el elemento, chime en
+     los checks, achievement en el sello final, coins al hablar de dinero).
+  Nota: los timestamps del TTS starfish con la voz habitual clavan el pacing del clip Avatar V
+  (misma fuente); si cambian los clips (regeneración), re-medir duraciones y re-escalar.
 
 Flujo HyperFrames (v0.6.98, requiere Chrome — validado):
   1. **Dos proyectos** por formato: `work/<slug>/hf/` (16:9, root 1920x1080) y
