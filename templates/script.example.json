@@ -21,6 +21,8 @@
     {
       "id": 2,
       "mode": "corner",
+      "look": "<look_id_vertical_close>",
+      "enter": "slide",
       "narration": "El contenido que quieras mostrar aparece a pantalla completa, y yo me quedo aqui, abajo a la derecha, comentandolo.",
       "bg_visual": {
         "headline": "Tu contenido protagonista",
@@ -32,6 +34,20 @@
     },
     {
       "id": 3,
+      "_comment": "ejemplo de panel lateral: el bg_visual compone su contenido en la mitad izquierda",
+      "mode": "side",
+      "look": "<look_id_16x9_wide>",
+      "narration": "Y para explicar algo cara a cara mientras se ve el contenido, me pongo a un lado.",
+      "bg_visual": {
+        "headline": "Contenido a la izquierda",
+        "subline": "El avatar ocupa el panel derecho",
+        "style": "title_card"
+      },
+      "transition": "fade",
+      "transition_after_sec": 0.5
+    },
+    {
+      "id": 4,
       "mode": "bg_only",
       "narration": "Y cuando hace falta foco total, desaparezco y dejo que el contenido hable por si solo.",
       "bg_visual": {

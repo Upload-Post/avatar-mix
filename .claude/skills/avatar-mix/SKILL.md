@@ -23,12 +23,33 @@ presenta contenido sobre fondos generados, con un montaje que va alternando 3 mo
 - `config/avatar.json` está en `.gitignore` (es personal). Engine por defecto: **Avatar V**.
 - Plan HeyGen recomendado: **Creator** (600 créditos). El free no permite varias escenas ni TTS.
 
-## Los 3 modos de escena
+## Set multicámara (looks del avatar)
+`config/avatar.json` → `multicam.looks`: varios looks del MISMO avatar y fondo con encuadres
+distintos (plano medio / primer plano, en horizontal y vertical). Intercalarlos por escena =
+**multicámara real** (mucho mejor que cualquier zoom fake). Cada look lleva `aspect` y `framing`.
+
+**Plan de cámaras (obligatorio al escribir el guion):** asignar a cada escena un `look` del set:
+- **Nunca dos escenas seguidas con el mismo look** (si el avatar es visible en ambas).
+- `fullscreen` en proyectos 16:9 o doble formato → SOLO looks `16:9`, alternando `wide`/`close`
+  entre escenas fullscreen consecutivas (los verticales recortarían fatal a pantalla completa en 16:9).
+- `side` y `corner` → cualquier look (el recuadro recorta); los **verticales encajan de lujo** aquí
+  y así se intercalan también en videos horizontales. En `corner` favorece un `close`.
+- Videos SOLO 9:16 (reels) → looks verticales en `fullscreen` (encuadre nativo, más real).
+- **El patrón debe cambiar en cada video** (qué modo sigue a cuál, qué look abre, dónde va el
+  `side`, cuántos `enter`…). Nunca repetir el plan del video anterior.
+
+## Los 4 modos de escena
 - `fullscreen` → avatar a pantalla completa (arranque siempre en este modo).
 - `corner` → fondo a pantalla completa + avatar en recuadro PiP (webcam). **NO se borra el fondo**
   (borde + esquinas redondeadas). En **16:9** va abajo-derecha (`corner` en config, ~28%).
   En **9:16** va **centrado abajo y más grande** (`corner_9x16` en config: ~58%, `position: bottom-center`).
+- `side` → split-screen: fondo full + **avatar en panel lateral a toda altura** (~42%, `side` en
+  config, derecha por defecto). El `bg_visual` de estas escenas debe componer su contenido en la
+  mitad IZQUIERDA (el panel tapa la derecha). En 9:16 cae automáticamente a `corner`.
 - `bg_only` → solo el fondo; la voz del avatar sigue como locucion.
+- **`enter: "slide"`** (opcional, en `corner`/`side`): el avatar entra deslizándose desde su borde
+  (0.6s ease-out). Usar 1–2 veces por video, idealmente tras una escena `fullscreen` y con
+  `transition: "cut"` en la escena anterior (con `fade` el avatar se ve doblado durante el cruce).
 
 ## Flujo (orden estricto por dependencias)
 
@@ -39,24 +60,41 @@ presenta contenido sobre fondos generados, con un montaje que va alternando 3 mo
 
 ### 1. Entrada → guion por escenas
 - Si la fuente es **URL** → `WebFetch` para extraer el contenido. Si es **guion**, usarlo tal cual.
+- **El guion se escribe COMO SE HABLA, no como se escribe** (directriz de realismo: el TTS plano
+  delata al avatar más que la cara). Reglas: frases cortas; preguntas retóricas ("¿Y esto qué
+  significa?"); coletillas naturales ("ojo con esto", "y aquí viene lo bueno"); puntos suspensivos
+  para forzar pausas; números redondeados como se dicen ("casi nueve mil euros", no "8.412,55").
+  Nada de sintaxis "de blog" (subordinadas largas, conectores formales tipo "asimismo").
+- **Máximo realismo (opcional):** `create_video_from_avatar` acepta **audio** en vez de `script`.
+  Se puede generar la locución fuera (TTS más expresivo, o el usuario grabándose) y HeyGen solo
+  hace el lipsync — respiraciones y énfasis reales. Ofrecerlo cuando el video sea importante.
 - Redactar el guion hablado y segmentarlo en escenas. Crear `work/<slug>/script.json`
   (ver `templates/script.example.json`). Reglas:
   - Escena 1 = `fullscreen`.
-  - Alternar `corner` / `bg_only` / `fullscreen` segun el ritmo del contenido.
-  - Cada escena: `id`, `mode`, `narration`, `bg_visual` (`headline`, `subline`/`bullets`, `style`),
+  - Alternar `corner` / `side` / `bg_only` / `fullscreen` segun el ritmo del contenido, siguiendo
+    el **plan de cámaras** (ver sección multicámara): patrón distinto en cada video.
+  - Cada escena: `id`, `mode`, `narration`, `look` (id del look del set multicam), `enter`
+    (opcional: `"slide"` en corner/side), `bg_visual` (`headline`, `subline`/`bullets`, `style`),
     `transition` (`fade`|`slide`|`cut`), `transition_after_sec`.
   - `style` de `bg_visual`: `title_card` | `bullets` | `fullbleed` | `screenshot` (con `image`).
 
 ### 2. Avatar (HeyGen MCP) — un clip por escena
 Para cada escena, igual en todos los modos (no se toca el fondo del avatar):
-- `mcp__heygen__create_video_from_avatar` con `avatarId`, `voiceId`, `script` = narration,
-  `aspectRatio: "16:9"`, `resolution: "1080p"` (usar `720p` en pruebas), y SIEMPRE
+- `mcp__heygen__create_video_from_avatar` con `avatarId` = **el `look` de la escena** (plan de
+  cámaras; fallback: `avatar_id` de config), `voiceId`, `script` = narration,
+  `aspectRatio` = **el `aspect` del look** (16:9 para looks horizontales, 9:16 para verticales),
+  `resolution: "1080p"` (usar `720p` en pruebas), y SIEMPRE
   `engine: {"type": "avatar_v"}` (mejor calidad; ver config). Devuelve `video_id` y `status: waiting`.
 - **SIEMPRE pasar `motionPrompt`** (photo_avatar + Avatar V lo admite; NO usar `expressiveness`, que es
-  solo Avatar IV y lo rechaza con avatar_v). Por defecto usar:
-  `motionPrompt: "Speaks with warm, confident energy; natural hand gestures that emphasize key points; subtle nods and steady eye contact with the camera; gestures a bit more when mentioning numbers, figures or results."`
-  Así el avatar deja de ser una cabeza estática. Se puede afinar por vídeo (más calmado en explicaciones,
-  más enérgico en el hook/CTA). Coste extra: 0 (solo un parámetro).
+  solo Avatar IV y lo rechaza con avatar_v). **Variar el motionPrompt POR ESCENA según su función**,
+  no usar el mismo en todo el video (rompe la sensación de "misma persona en bucle"). Guía:
+  - **Hook / intro (escena 1):** `"High energy, leans slightly toward the camera; expressive eyebrows;
+    quick confident hand gestures; direct eye contact, as if hooking the viewer in the first seconds."`
+  - **Explicación / desarrollo:** `"Calm, measured delivery; occasional thoughtful pauses; subtle nods;
+    natural hand gestures that emphasize key points; gestures a bit more when mentioning numbers or results."`
+  - **CTA / cierre:** `"Direct and confident; a small warm smile; slower deliberate gestures;
+    steady eye contact with the camera, as if closing a deal."`
+  Coste extra: 0 (solo un parámetro). Afinar los textos al tono de cada video.
 - Plan free: cuota mensual de avatar muy limitada (~3 videos) y SIN TTS. Para varias escenas
   hace falta plan **Creator** ($29/mes, 600 creditos). ~20 creditos por video de 1 min.
 - Poll con `mcp__heygen__get_video` (o REST `GET /v1/video_status.get?video_id=...` con
@@ -81,9 +119,21 @@ Componentes custom que funcionan muy bien (autorízalos en `work/<slug>/hf/index
     miles "8.412,55 €"), filas (cobros/comisiones/reembolsos) y sello "Conciliado". Para cifras/dinero.
   - **Hub de integraciones**: pill central "tu-app · API + MCP" → chips Claude/Cursor/ChatGPT + nota.
   - **Title cards** (intro/outro) y **flujos** (icono→agente→hecho).
+  - **Badge de marca SIEMPRE** (directriz del usuario, 2026-07-09): logo + tagline arriba-izquierda
+    en toda escena con gráficos (corner/side/bg_only), salvo reveals/title cards donde el wordmark
+    grande ya es la firma, o videos marcados "sin marca". Ref: `.badge` en work/launch2/hf/index.html.
   - Estética de marca: bg #0b0f1a, accent #3ddc97, glows en deriva, entradas animadas, paneo/zoom suave.
 
 Modo rápido sin gráficos ricos: `--mode card` (tarjetas PIL responsivas).
+
+**Capturas reales de navegador como fondo (validado en claude-aikount, 2026-07-10):** para
+tutoriales, grabar el flujo real con las tools de claude-in-chrome (`gif_creator`, sin watermark
+ni labels) → GIF→MP4 (`ffmpeg -vf fps=30`) en `work/<slug>/captures/`. El index.html dibuja solo
+la `.capzone` (marco vacío) y `python3 scripts/overlay_captures.py --slug <slug> --aspect ...`
+incrusta cada captura en su zona tras `make_bg` (lee `bg_visual.capture` + `zone_16x9`/`zone_9x16`
+del script.json; congela el último frame con tpad; entra en t=1.2s). OJO: revisar que en las
+capturas no salgan tokens/API keys (revocar antes de publicar) ni contenido no deseado (recortar
+con `-t` si hace falta).
 
 **Registro siempre al día:** en cada render de HyperFrames el skill **sincroniza las animaciones
 nuevas** del registro (`scripts/sync_animations.py`, lo llama `make_bg.py` una vez por proyecto vía
@@ -139,17 +189,35 @@ La gracia: elegir SFX que peguen con el contenido de CADA video, no siempre los 
 
 ### 6. Montaje (FFmpeg)
 - `python3 scripts/composite.py --slug <slug> --aspect 16:9|9:16 [--music ...] [--whoosh assets/sfx/whoosh.mp3] [--sfx-manifest work/<slug>/sfx_manifest.json]`
-- Produce `output/<slug>{_9x16}.mp4`, con los 3 modos, transiciones (`xfade`/`acrossfade`),
+- Produce `output/<slug>{_9x16}.mp4`, con los 4 modos, transiciones (`xfade`/`acrossfade`),
   musica con ducking (`sidechaincompress`) y SFX (con `alimiter` final).
   **La salida YA sale sin metadata** (composite.py llama a `strip_meta` al final). Un solo archivo limpio.
+- **Pases de realismo automáticos** (todos activos por defecto, con flag para desactivar):
+  - **Punch-in** en escenas `fullscreen`: zoom lento continuo 1.00→1.05 (1.04 en 9:16) durante
+    toda la escena, la cámara nunca está quieta. **SIN cortes de encuadre** (directriz del
+    usuario: el corte "multicam" no gusta; el zoom sí). Desactivar: `--no-punch`.
+  - **Grading unificado**: eq (contraste/saturación) + viñeta suave sobre todas las escenas
+    (avatar y fondos comparten look). El **grano fino va SOLO sobre el avatar** (frame completo
+    en fullscreen, píxeles del PiP en corner) — **nunca sobre los gráficos de HyperFrames**
+    (directriz del usuario: en gráficos no tiene sentido). Ajustable en `config/avatar.json` →
+    `"grade": {contrast, saturation, vignette_angle, grain, enabled}`. Desactivar: `--no-grade`.
+  - **Loudnorm final** a -14 LUFS / -1.5 dBTP (target YouTube/TikTok), sobre la mezcla completa.
+    Desactivar: `--no-loudnorm`.
 - **Doble formato sin gastar avatar**: los mismos clips sirven para 16:9 y 9:16. Atajo:
   `bash scripts/run.sh <slug> <musica> <card|hyperframes> both` genera las dos versiones (ya limpias).
 
 ### 6.5 Subtítulos estilo Hormozi (recomendado para 9:16 — Reels/TikTok)
 Palabras grandes en MAYÚSCULAS, palabra activa resaltada en acento, animadas. Flujo:
-- Timing por palabra: `mcp__heygen__create_speech` (voz starfish) por escena devuelve `word_timestamps`
-  → guardar en `work/<slug>/captions_src.json` (`[{id, tts_dur, words:[{t,start,end}]}]`).
-  (Whisper local NO disponible: Anaconda tiene conflicto NumPy/Numba.)
+- Timing por palabra, dos fuentes (guardar en `work/<slug>/captions_src.json`,
+  `[{id, tts_dur, words:[{t,start,end}]}]`):
+  - `mcp__heygen__create_speech` (voz starfish) → `word_timestamps` (gasta créditos API; escalar
+    t_real = t_tts × dur_clip/dur_tts).
+  - **whisper.cpp local (PREFERIDO, validado 2026-07-10, gratis y sin escalado)**: transcribir el
+    clip final → `ffmpeg -ar 16000 -ac 1` + `~/Documents/whisper.cpp/build/bin/main -m
+    models/ggml-small.bin -l es -ml 1 -sow -oj` → timestamps exactos del audio real (f=1);
+    también sirve para los triggers de las animaciones. CORREGIR marcas mal transcritas
+    (Cloud/Clout→Claude, iCount→aikount) antes de quemar subs. El `whisper` de Anaconda (Python)
+    sigue roto (NumPy/Numba) — usar SIEMPRE el binario de whisper.cpp.
 - `python3 scripts/make_captions.py --slug <slug> --aspect 9:16` → genera `work/<slug>/hf_captions/`
   (proyecto HyperFrames transparente; escala cada escena a la duración real del clip y evita solapes).
 - `python3 scripts/burn_captions.py --slug <slug> --aspect 9:16` → renderiza el MOV con alfa
@@ -175,6 +243,10 @@ Sube los DOS formatos a todas las redes con `scripts/publish.sh` (API REST de Up
   `bash scripts/publish.sh output/<slug>.mp4 <perfil> youtube,linkedin,facebook,x "<titulo>" "<desc>"`
 - El script es asincrono (`request_id`) y hace poll a `/uploadposts/status`. Confirmar SIEMPRE antes.
 - Regla: **vertical → TikTok/Reels/Shorts/Threads · horizontal → YouTube/LinkedIn/Facebook/X**.
+- **Declaración de IA obligatoria (directriz del usuario, 2026-07-08):** en YouTube SIEMPRE
+  `youtubeContainsSyntheticMedia: true` (y en TikTok `tiktokIsAigc: true`). El avatar realista
+  con voz clonada lo exige la política de la plataforma; la nota es discreta y no declarar
+  expone el canal a strikes/retirada.
 - Alternativa: el MCP `Upload-Post` (tools `upload_video`/`get_status`), pero al ser remoto NO lee
   rutas locales (requiere `open_upload_studio` o URL publica) — por eso el script con la API es mejor aqui.
 

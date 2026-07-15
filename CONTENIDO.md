@@ -5,7 +5,8 @@ Slug = carpeta en `work/<slug>/`, salida en `output/<slug>.mp4` (+ `_9x16_subs.m
 
 ## Línea editorial
 - Cliente ideal = **gestorías/asesorías**. NO mensajes anti-gestor: la IA hace lo mecánico, un gestor revisa.
-- Avatar aikount: `1f90992607bb450cb1a626ae265fde19` (photo_avatar, estilo Verifactu).
+- Avatar aikount: **set multicámara camisa verde** (`config/avatar.json` → `multicam.looks`, 4 encuadres
+  del mismo avatar/fondo; plan de cámaras por escena). Sustituye al look Verifactu desde el video #9.
 - Datos fiscales verificados contra AEAT antes de publicar.
 
 ## Publicados
@@ -20,6 +21,11 @@ Slug = carpeta en `work/<slug>/`, salida en `output/<slug>.mp4` (+ `_9x16_subs.m
 | 6 | `holded2` | Alternativas a Holded 2026 (precio real, límites) | Comparativa competidor | ✅ |
 | 7 | `is-modelo200` | Impuesto de Sociedades con IA: modelo 200 (demo real) | SEO modelo fiscal | ✅ |
 | 8 | `modelo-130` | Modelo 130 con IA: el pago del IRPF del autónomo (demo real) | SEO modelo fiscal | ✅ [YT](https://www.youtube.com/watch?v=X_uPalWYH-M) |
+| 9 | `modelo-111` | Modelo 111 con IA: retenciones de nóminas y profesionales | SEO modelo fiscal | ✅ [YT](https://www.youtube.com/watch?v=XoDvaXwKiEM) (1er multicam) · vertical pendiente TikTok/IG |
+| 1b | `launch2` | Remake del manifiesto de marca (#1) con multicam + sync voz-gráficos | Manifiesto / marca | 🎬 producido · es el vídeo del **hero de aikount.com** (public/video/demo-aikount.mp4, 720p web + VideoObject) · redes pendiente |
+| 10 | `nomina` | Entiende tu nómina: bruto, neto, cotizaciones e IRPF | Educativo (sin marca en gráficos) | ✅ [YT](https://www.youtube.com/watch?v=PLif2zwHCa0) · [IG](https://www.instagram.com/reel/Dai7-fOCuAu/) · [TikTok](https://www.tiktok.com/@juancarloscaverogracia/video/7660262032855272736) · Datos Orden PJC/297/2026 |
+| 11 | `claude-aikount` | Contabilidad con IA: le hablo a Claude y me lo hace todo (demo real) | Keyword SEO + tutorial (capturas reales navegador) | ✅ [YT](https://www.youtube.com/watch?v=q4ICobYoU-A) (miniatura custom ✓, API key revocada ✓) · [IG](https://www.instagram.com/reel/DanAw1vgfb7/) · TikTok en inbox (publicar desde la app) · teaser X en `output/claude-aikount-teaser.mp4` (sin publicar; X requiere reauth en Upload-Post) · embed en `/contabilidad-con-ia` y `/chatgpt-para-contabilidad` (commit 1e498f7) |
+| 12 | `agente-ia` | Agente de IA para contabilidad: qué es y cómo funciona (90s) | Educativo SEO (espejo de /agente-ia-contabilidad) | ✅ [YT](https://www.youtube.com/watch?v=kLbl73CBFYo) (miniatura custom ✓) · [IG](https://www.instagram.com/reel/DavcK3vEbSb/) · [TikTok](https://www.tiktok.com/@juancarloscaverogracia/video/7662063927156591904) · embed en `/agente-ia-contabilidad` (commit 6971327) |
 
 Demos/pruebas del pipeline (no serie pública): `skilldemo`, `skilldemo_en`, `farmacia`, `aikount`, `holdedalt`.
 
@@ -31,7 +37,8 @@ Demos/pruebas del pipeline (no serie pública): `skilldemo`, `skilldemo_en`, `fa
 
 ## Backlog / próximos candidatos
 - [x] ~~`modelo-130`~~ — HECHO (vídeo #8). Demo real sembrada en la entidad autónoma *test jc* → *Marta Ruiz Delgado* (Aikount): 6 ventas 26.000€ + 8 gastos 7.710€ → 130 2T = 3.658€.
-- [ ] `modelo-111` — retenciones IRPF (nóminas/profesionales), trimestral
+- [x] ~~`modelo-111`~~ — HECHO (vídeo #9, pendiente publicar). Ejemplo verificado AEAT (no demo sembrada:
+  faltaba AIKOUNT_TOKEN): nóminas 435€ + profesionales 15% 450€ → 111 2T = 885€.
 - [ ] `factura-electronica-2026` — Ley Crea y Crece, obligatoria B2B (normativa SEO)
 - [ ] `ecommerce-shopify` — contabilidad de tienda online (nicho vertical)
 - [ ] `alternativas-quipu` / `alternativas-contasimple` — comparativa competidor

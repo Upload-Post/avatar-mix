@@ -4,11 +4,14 @@ composite.py - El "editor" del pipeline avatar-mix.
 
 Toma los clips de avatar (HeyGen) y los fondos (HyperFrames) de una escena
 y construye el montaje dinamico 16:9 con:
-  - modo fullscreen : avatar a pantalla completa
-  - modo corner     : fondo full + avatar chroma-keyed abajo-derecha (esquinas redondeadas)
+  - modo fullscreen : avatar a pantalla completa (con punch-in de zoom lento)
+  - modo corner     : fondo full + avatar en recuadro PiP abajo (esquinas redondeadas)
+  - modo side       : fondo full + avatar en panel lateral a toda altura (en 9:16 cae a corner)
   - modo bg_only    : solo fondo (la voz del avatar sigue como locucion)
+  - "enter": "slide" en corner/side = el avatar entra deslizandose desde el borde
   - transiciones encadenadas (xfade) + audio (acrossfade)
   - mezcla opcional de musica con ducking (sidechaincompress)
+  - grading unificado (eq + viñeta), grano solo en el avatar, loudnorm final a -14 LUFS
 
 Entradas (relativas a la raiz del proyecto):
   work/<slug>/script.json
@@ -42,6 +45,26 @@ def ffprobe_dur(path):
         capture_output=True, text=True)
     return float(r.stdout.strip())
 
+def ffprobe_vdur(path, fallback):
+    """Duracion REAL del stream de video (nb_frames/FPS). El contenedor/audio puede durar
+    unos ms mas; si los offsets de xfade se calculan con esa duracion, una transicion 'cut'
+    (1 frame) puede caer entera mas alla del ultimo frame y la cadena se corta ahi."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                        "-show_entries", "stream=nb_frames", "-of", "default=nk=1:nw=1", path],
+                       capture_output=True, text=True)
+    try:
+        return int(r.stdout.strip()) / FPS
+    except ValueError:
+        return fallback
+
+def ffprobe_dims(path):
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
+        capture_output=True, text=True)
+    w, h = r.stdout.strip().split(",")[:2]
+    return int(w), int(h)
+
 def load_json(p):
     with open(p) as f:
         return json.load(f)
@@ -49,10 +72,58 @@ def load_json(p):
 def scene_path(tmp, sid):
     return os.path.join(tmp, f"scene_{sid}.mp4")
 
-def build_scene(scene, cfg, work, tmp):
+def zoom_chain(z0, z1, d):
+    """Zoom progresivo z0→z1 en d segundos (scale eval=frame + crop centrado,
+    sesgado hacia arriba para no cortar la cara). Requiere frame de entrada WxH."""
+    return (f"scale=w='ceil({W}*({z0:.4f}+{(z1 - z0):.4f}*t/{max(d, 0.04):.3f})/2)*2':h=-2:eval=frame,"
+            f"crop={W}:{H}:(iw-ow)/2:(ih-oh)*0.35,setsar=1")
+
+def grade_chain(cfg, enabled):
+    """Pase de color unificado: contraste/saturacion + viñeta suave (SIN grano; el grano
+    va aparte, solo sobre el avatar). Configurable via config/avatar.json →
+    "grade": {contrast, saturation, vignette_angle, grain, enabled}."""
+    g = cfg.get("grade", {})
+    if not enabled or g.get("enabled", True) is False:
+        return ""
+    c = g.get("contrast", 1.04)
+    s = g.get("saturation", 1.06)
+    va = g.get("vignette_angle", 0.42)     # radianes; 0 = sin viñeta
+    parts = [f"eq=contrast={c}:saturation={s}"]
+    if va > 0:
+        parts.append(f"vignette=angle={va}")
+    return ",".join(parts)
+
+def grain_chain(cfg, enabled):
+    """Grano fino SOLO sobre el avatar (fullscreen y PiP de corner), nunca sobre los
+    graficos de HyperFrames (directriz del usuario: en graficos no tiene sentido)."""
+    g = cfg.get("grade", {})
+    if not enabled or g.get("enabled", True) is False:
+        return ""
+    gr = g.get("grain", 5)                 # 0 = sin grano
+    return f"noise=alls={gr}:allf=t+u" if gr > 0 else ""
+
+def rounded_alpha(r):
+    """Mascara alpha de esquinas redondeadas (radio r px) via geq."""
+    return (f",format=yuva420p,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='"
+            f"if( ("
+            f"lt(X\\,{r})*lt(Y\\,{r})*gt(hypot({r}-X\\,{r}-Y)\\,{r}) +"
+            f"gt(X\\,W-{r})*lt(Y\\,{r})*gt(hypot(X-(W-{r})\\,{r}-Y)\\,{r}) +"
+            f"lt(X\\,{r})*gt(Y\\,H-{r})*gt(hypot({r}-X\\,Y-(H-{r}))\\,{r}) +"
+            f"gt(X\\,W-{r})*gt(Y\\,H-{r})*gt(hypot(X-(W-{r})\\,Y-(H-{r}))\\,{r})"
+            f") , 0 , 255)'")
+
+def slide_in(final, offscreen, d=0.6):
+    """Expresion overlay: de offscreen a final en d segundos con ease-out cubico.
+    El resultado lleva comas: usarlo SIEMPRE entrecomillado (overlay=x='...')."""
+    p = f"(1-pow(1-min(t/{d},1),3))"
+    return f"(({offscreen})+(({final})-({offscreen}))*{p})"
+
+def build_scene(scene, cfg, work, tmp, punch=True, grade="", grain=""):
     """Renderiza una escena normalizada (1920x1080, 30fps, aac) a scene_<id>.mp4."""
     sid = scene["id"]
     mode = scene["mode"]
+    if mode == "side" and H > W:
+        mode = "corner"        # en vertical no hay panel lateral: cae al PiP grande inferior
     clip_id = scene.get("clip", sid)             # clip de origen (permite compartir un clip entre escenas)
     clip_in = float(scene.get("clip_in", 0))     # recorte: segundos a saltar al inicio del clip
     avatar = os.path.join(work, "clips", f"avatar_{clip_id}.mp4")
@@ -71,7 +142,12 @@ def build_scene(scene, cfg, work, tmp):
     if mode == "fullscreen":
         # cover = rellena el frame (en vertical hace zoom al centro, look reels);
         # en 16:9 con clip 16:9 equivale a encaje exacto.
-        vf = f"[0:v]{cover}[v]"
+        # punch-in: zoom lento continuo, SIN cortes (directriz del usuario: el corte
+        # "multicam" no gusta; el zoom si). En 9:16 mas suave (el cover ya recorta).
+        body = f",{zoom_chain(1.0, 1.04 if H > W else 1.05, dur)}" if punch else ""
+        if grain:
+            body += f",{grain}"
+        vf = f"[0:v]{cover}{body}[v]"
         cmd = ["ffmpeg", "-y"] + av_in + \
               ["-filter_complex", vf, "-map", "[v]", "-map", "0:a?", "-t", f"{dur:.3f}"]
 
@@ -93,37 +169,77 @@ def build_scene(scene, cfg, work, tmp):
         b = cn.get("border_px", 0)
         bcol = cn.get("border_color", "white")
         pos = cn.get("position", "bottom-right")
-        inner = cw - 2 * b
         # Recuadro "webcam": el avatar con SU PROPIO fondo, escalado a la esquina.
         # Sin chroma-key. Opcional: borde (pad) + esquinas redondeadas (mascara alpha).
-        chain = f"[0:v]scale={inner}:-1"
+        # El grano va aqui (solo pixeles del avatar), nunca sobre el fondo de graficos.
+        # Clips VERTICALES (looks 9:16 del set multicam): escalar por ALTURA
+        # (por ancho saldria una columna gigante); look "videollamada de movil".
+        aw, ah = ffprobe_dims(avatar)
+        if ah > aw:
+            ph = int(H * cn.get("portrait_height_pct", 34 if H > W else 45) / 100)
+            chain = f"[0:v]scale=-2:{ph - 2 * b}"
+        else:
+            chain = f"[0:v]scale={cw - 2 * b}:-1"
+        if grain:
+            chain += f",{grain}"
         if b > 0:
             chain += f",pad=iw+{2*b}:ih+{2*b}:{b}:{b}:color={bcol}"
         if r > 0:
-            chain += (f",format=yuva420p,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='"
-                      f"if( ("
-                      f"lt(X\\,{r})*lt(Y\\,{r})*gt(hypot({r}-X\\,{r}-Y)\\,{r}) +"
-                      f"gt(X\\,W-{r})*lt(Y\\,{r})*gt(hypot(X-(W-{r})\\,{r}-Y)\\,{r}) +"
-                      f"lt(X\\,{r})*gt(Y\\,H-{r})*gt(hypot({r}-X\\,Y-(H-{r}))\\,{r}) +"
-                      f"gt(X\\,W-{r})*gt(Y\\,H-{r})*gt(hypot(X-(W-{r})\\,Y-(H-{r}))\\,{r})"
-                      f") , 0 , 255)'")
+            chain += rounded_alpha(r)
         ox = f"(W-w)/2" if pos == "bottom-center" else f"W-w-{m}"
+        oy = f"H-h-{m}"
+        if scene.get("enter") == "slide":
+            oy = slide_in(oy, "H")         # entra deslizandose desde abajo
         vf = (
             f"[1:v]{cover},trim=duration={dur:.3f},setpts=PTS-STARTPTS[bgv];"
             f"{chain}[fg];"
-            f"[bgv][fg]overlay={ox}:H-h-{m}:format=auto[v]"
+            f"[bgv][fg]overlay=x='{ox}':y='{oy}':format=auto[v]"
+        )
+        cmd = ["ffmpeg", "-y"] + av_in + ["-stream_loop", "-1", "-i", bg,
+               "-filter_complex", vf, "-map", "[v]", "-map", "0:a?", "-t", f"{dur:.3f}"]
+
+    elif mode == "side":
+        if not os.path.exists(bg):
+            raise SystemExit(f"Falta fondo para escena {sid}: {bg}")
+        # Panel lateral: avatar a toda altura ocupando ~42% del ancho (split-screen).
+        # El bg_visual de estas escenas debe componer su contenido en la mitad libre.
+        sd = cfg.get("side", {})
+        pct = sd.get("width_pct", 42)
+        m = sd.get("margin_px", 0)
+        r = sd.get("corner_radius_px", 0)
+        pos = sd.get("position", "right")
+        pw, ph = int(W * pct / 100), H - 2 * m
+        chain = (f"[0:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,"
+                 f"crop={pw}:{ph},setsar=1")
+        if grain:
+            chain += f",{grain}"
+        if r > 0:
+            chain += rounded_alpha(r)
+        ox = f"W-w-{m}" if pos == "right" else f"{m}"
+        if scene.get("enter") == "slide":
+            ox = slide_in(ox, "W" if pos == "right" else "-w")   # entra desde su borde
+        vf = (
+            f"[1:v]{cover},trim=duration={dur:.3f},setpts=PTS-STARTPTS[bgv];"
+            f"{chain}[fg];"
+            f"[bgv][fg]overlay=x='{ox}':y={m}:format=auto[v]"
         )
         cmd = ["ffmpeg", "-y"] + av_in + ["-stream_loop", "-1", "-i", bg,
                "-filter_complex", vf, "-map", "[v]", "-map", "0:a?", "-t", f"{dur:.3f}"]
     else:
         raise SystemExit(f"Modo desconocido en escena {sid}: {mode}")
 
+    # Grading unificado al final de cada escena (mismo look para avatar y fondos).
+    if grade:
+        vf = vf + f";[v]{grade}[vout]"
+        cmd[cmd.index("[v]")] = "[vout]"
+        cmd[cmd.index("-filter_complex") + 1] = vf
+
     # Normaliza salida (mismo codec/fps/audio) para poder encadenar xfade despues.
     cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
             "-r", str(FPS), "-c:a", "aac", "-ar", "48000", "-ac", "2",
             "-af", "aresample=async=1:first_pts=0", out]
     run(cmd)
-    return out, dur
+    return out, ffprobe_vdur(out, dur)
 
 def xfade_map(t):
     return {"fade": "fade", "slide": "slideleft", "dissolve": "dissolve",
@@ -136,9 +252,12 @@ def compute_overlaps(scenes, durs):
         t = scenes[i].get("transition", "fade")
         o = scenes[i].get("transition_after_sec", 0.5)
         if t == "cut" or o <= 0:
-            o = 1.0 / FPS                      # cut = crossfade de 1 frame ~ corte seco
+            # cut = crossfade de 2 frames (~corte seco). Con 1 frame la ventana del xfade
+            # puede caer entera tras el ultimo frame del stream intermedio (off-by-one
+            # acumulado en cadenas largas) y el encadenado se corta ahi.
+            o = 2.0 / FPS
         o = min(o, durs[i] - 0.05, durs[i + 1] - 0.05)
-        overlaps.append(max(o, 1.0 / FPS))
+        overlaps.append(max(o, 2.0 / FPS))
     return overlaps
 
 def final_starts(durs, overlaps):
@@ -263,6 +382,12 @@ def main():
                     help="JSON con SFX contextuales: [{scene|at, offset, file, gain_db}]")
     ap.add_argument("--aspect", default="16:9", choices=["16:9", "9:16"],
                     help="formato de salida: 16:9 (horizontal) o 9:16 (vertical/movil)")
+    ap.add_argument("--no-punch", action="store_true",
+                    help="desactiva el punch-in (zoom lento) en escenas fullscreen")
+    ap.add_argument("--no-grade", action="store_true",
+                    help="desactiva el grading (eq + viñeta) y el grano del avatar")
+    ap.add_argument("--no-loudnorm", action="store_true",
+                    help="desactiva la normalizacion de loudness final (-14 LUFS)")
     ap.add_argument("--keep-temp", action="store_true")
     args = ap.parse_args()
 
@@ -281,9 +406,12 @@ def main():
     tmp = tempfile.mkdtemp(prefix=f"avmix_{args.slug}_", dir=work)
 
     try:
+        grade = grade_chain(cfg, not args.no_grade)
+        grain = grain_chain(cfg, not args.no_grade)
         paths, durs = [], []
         for sc in scenes:
-            p, d = build_scene(sc, cfg, work, tmp)
+            p, d = build_scene(sc, cfg, work, tmp, punch=not args.no_punch,
+                               grade=grade, grain=grain)
             paths.append(p); durs.append(d)
             print(f"  escena {sc['id']} [{sc['mode']}] -> {d:.2f}s")
 
@@ -323,11 +451,22 @@ def main():
             mix_audio(chained, music, events, cfg, pre)
         else:
             shutil.copy(chained, pre)
+
+        # Loudness broadcast (-14 LUFS = target YouTube/TikTok): solo audio, video se copia.
+        if not args.no_loudnorm:
+            loud = os.path.join(tmp, "pre_loud.mp4")
+            run(["ffmpeg", "-y", "-i", pre, "-map", "0:v", "-map", "0:a",
+                 "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                 "-c:a", "aac", "-ar", "48000", "-ac", "2", loud])
+            pre = loud
+
         # salida final SIN metadata (encoder/fecha/handler) — un solo archivo limpio
         strip_meta(pre, out_final)
 
         print(f"\n✓ Listo: {out_final}  ({ffprobe_dur(out_final):.1f}s)  "
-              f"[musica={'si' if music else 'no'}, sfx={len(events)}, metadata=limpia]")
+              f"[musica={'si' if music else 'no'}, sfx={len(events)}, "
+              f"punch={'no' if args.no_punch else 'si'}, grade={'si' if grade else 'no'}, "
+              f"loudnorm={'no' if args.no_loudnorm else 'si'}, metadata=limpia]")
     finally:
         if not args.keep_temp:
             shutil.rmtree(tmp, ignore_errors=True)
