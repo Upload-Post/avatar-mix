@@ -3,7 +3,7 @@
 # Requiere que ya existan: work/<slug>/script.json y work/<slug>/clips/avatar_<id>.mp4
 #
 # Uso: bash scripts/run.sh <slug> [ruta_musica] [bg_mode] [aspect]
-#   bg_mode = card (default) | hyperframes
+#   bg_mode = card (default) | hyperframes | atlas
 #   aspect  = 16:9 (default) | 9:16 | both   (both genera las dos versiones)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

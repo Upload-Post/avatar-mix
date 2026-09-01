@@ -14,7 +14,8 @@ presenta contenido sobre fondos generados, con un montaje que va alternando 3 mo
 
 ## Motores
 - **HeyGen MCP** (`https://mcp.heygen.com/mcp/v1/`, OAuth) → avatar hablando + audio/SFX.
-- **HyperFrames** (`npx hyperframes`) o **tarjetas PIL** → video de fondo.
+- **HyperFrames** (`npx hyperframes`) o **tarjetas PIL** → video de fondo por defecto.
+- **Atlas Cloud** (opcional, `--mode atlas`, requiere `ATLASCLOUD_API_KEY`) → arte de fondo generado por escena.
 - **FFmpeg** (`scripts/composite.py`) → montaje, chroma-key, transiciones, mezcla de audio.
 
 ## Identidad del avatar (config por usuario)
@@ -125,6 +126,11 @@ Componentes custom que funcionan muy bien (autorízalos en `work/<slug>/hf/index
   - Estética de marca: bg #0b0f1a, accent #3ddc97, glows en deriva, entradas animadas, paneo/zoom suave.
 
 Modo rápido sin gráficos ricos: `--mode card` (tarjetas PIL responsivas).
+
+Modo opcional de arte generado: `--mode atlas`. Usa `bg_visual.atlas_prompt` cuando exista;
+si no, construye el prompt con `headline`, `subline`, `bullets` y los colores de marca. El modo
+`card` sigue siendo el default. Atlas requiere `ATLASCLOUD_API_KEY`, hace una solicitud pagada por
+escena y espera el resultado con polling acotado; no lo actives sin confirmar el coste.
 
 **Capturas reales de navegador como fondo (validado en claude-aikount, 2026-07-10):** para
 tutoriales, grabar el flujo real con las tools de claude-in-chrome (`gif_creator`, sin watermark
